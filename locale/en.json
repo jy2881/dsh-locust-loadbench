@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Locust load assistant",
+    "description": "A load-testing workbench in the right sidebar: register APIs, compose tasks, dry-run and execute Locust runs, and read reports — all driven by natural language.",
+    "detail": "docs/DETAIL.md"
+  }
+}

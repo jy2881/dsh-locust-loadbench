@@ -1,0 +1,32 @@
+from locust import HttpUser, task, between
+from loadbench_helpers import report_metric
+
+
+class Chain(HttpUser):
+    """串行链路模板:在 on_start 里做前置接口,把依赖字段存到 self 上。"""
+
+    wait_time = between(0.3, 0.8)
+
+    def on_start(self):
+        r = self.client.post("/login", json={})
+        self.token = r.json().get("token")
+
+    @task
+    def main(self):
+        self.client.post("/order", json={"token": self.token})
+
+
+class Parallel(HttpUser):
+    """混压模板:用 @task(n) 权重表示比例(login 3 : order 7)。"""
+
+    wait_time = between(0.3, 0.8)
+
+    @task(3)
+    def login(self):
+        self.client.post("/login", json={})
+
+    @task(7)
+    def order(self):
+        self.client.get("/order")
+        # 异步回调/自定义事件示例
+        report_metric("EVENT", "order_ack", 40)

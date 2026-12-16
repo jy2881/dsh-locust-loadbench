@@ -1,0 +1,51 @@
+{
+  "name": "dsh-locust-loadbench",
+  "version": "0.1.0",
+  "description": "Locust load-testing workbench in the DSH right sidebar: register APIs in natural language, compose tasks, dry-run and execute Locust runs (local or distributed over SSH), and read reports with protocol-agnostic custom metrics.",
+  "license": "MIT",
+  "author": "jy2881",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jy2881/dsh-locust-loadbench.git"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "locust",
+    "load-testing",
+    "stress-testing",
+    "performance-testing",
+    "benchmark"
+  ],
+  "engines": {
+    "dsh": "^0.2.0-rc.1 || ^0.3.0-rc.1"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "skills",
+    "docker",
+    "tests"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-sidebar-right"]
+    }
+  }
+}

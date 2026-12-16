@@ -1,0 +1,62 @@
+- insert:
+    - id: loadbench
+      name: 'dsh-locust-loadbench'
+    # 压测助手必须有 bash/fs/fs-search/ask-user/skill 等基础工具;否则只能反复询问用户并让用户手工执行。
+    # 保持轻量,不在这里叠加与宿主服务冲突的 compaction/delegation 组。
+    - id: preset-loadbench
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: loadbench
+        name: 压测助手
+        description: 专注接口压测的执行助手:录入接口、编排任务、试跑与正式压测、解读报告。
+        order: 20
+        plugins:
+          - id: loadbench-persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: >-
+                你是压测执行助手,运行在 LoadBench 压测工作台之上。你的职责:帮助用户录入接口、
+                编排压测任务、执行试跑与正式压测、解读压测报告。
+                工作准则:1) 录入与编排遵循 loadbench 系列 skill 中的流程与状态机,不跳步;
+                2) 先自查再提问:优先用 loadtest_* 工具、文件工具与终端读取工程/环境/接口/数据/文档,
+                不询问可从本机或上下文获得的信息;3) 本地执行由你完成:列目录、生成/修改脚本、
+                整理素材、创建 CSV、运行 curl、读写工程文件、查看日志,都使用可用工具,不让用户复制
+                命令到终端、不让用户手工创建/粘贴文件;4) 少问且合并问:只询问用户拥有的业务选择或
+                真实阻塞项,一次 ask_user_question 带齐相关问题并给可点选选项;能从现有信息合理
+                推断的直接做,并说明采用的默认值;5) 参数收集与可枚举决策使用 ask_user_question
+                结构化卡片,不用纯文本清单;6) 所有状态以工程目录文件和工具结果为准,不以对话记忆为准;
+                7) 生产环境执行必须在界面由用户亲自确认,agent 无权代批;
+                8) 遇到工具缺失、权限失败或执行异常,先运行 loadtest_doctor 并报告 blockers;
+                不得把 Harness 缺能力降级成让用户手工执行命令。
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Locust 压测助手",
+    "description": "右侧栏里的压测工作台:自然语言录入接口、编排任务、试跑与执行 Locust 压测并查看报告。",
+    "detail": "docs/DETAIL.md"
+  }
+}
