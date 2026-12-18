@@ -22,11 +22,11 @@ let origin;
 let projectId;
 let projectDir;
 
-function bootFakeCtx(routes) {
+function bootFakeCtx(routes, connection) {
   const ws = { register: (route) => { routes.set(route.path, route); return () => {}; } };
   const ctx = {
     effect: (fn) => { const d = fn(); return typeof d === 'function' ? d : () => {}; },
-    get: (name) => (name === 'webServer' ? ws : undefined),
+    get: (name) => (name === 'webServer' ? ws : name === 'connection' ? connection : undefined),
     tools: { register: () => () => {} },
   };
   apply(ctx);
@@ -159,4 +159,114 @@ test('未知 GET action 返回 BAD_ACTION 而不是崩', async () => {
   const body = JSON.parse(r.text);
   assert.equal(body.ok, false);
   assert.equal(body.code, 'BAD_ACTION');
+});
+
+/** 挂载带指定 connection 服务的独立路由服务器,验证宿主准入契约。 */
+async function withGateServer(connection, fn) {
+  const routes = new Map();
+  bootFakeCtx(routes, connection);
+  const srv = http.createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const route = routes.get(url.pathname);
+    if (!route) { res.writeHead(404); return res.end('no route'); }
+    return route.handler(req, res);
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    await fn(base);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+}
+
+const apiUrl = (base) => `${base}/loadbench/api?action=projects`;
+const fileUrl = (base) => `${base}/loadbench/file?project_id=${projectId}&rel=${encodeURIComponent('data/pic.png')}`;
+
+/** undici fetch 会忽略自定义 Host 头;需要模拟非回环 Host 时用原生 http.request。 */
+function rawGet(url, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method: 'GET', headers: { connection: 'close', ...headers } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('宿主准入 requestRejection:拒绝时 api 与 file 均返回对应状态码', async () => {
+  for (const code of [401, 403]) {
+    await withGateServer({ requestRejection: () => code }, async (base) => {
+      const a = await fetch(apiUrl(base));
+      assert.equal(a.status, code);
+      const f = await fetch(fileUrl(base));
+      assert.equal(f.status, code);
+    });
+  }
+});
+
+test('宿主准入 requestRejection:放行后由宿主信任域接管(不再强制回环 Host)', async () => {
+  let seenHost = null;
+  await withGateServer({
+    requestRejection: (req) => { seenHost = req.headers.host; return undefined; },
+  }, async (base) => {
+    const a = await rawGet(apiUrl(base), { host: 'dsh.trusted.internal:3080' });
+    assert.equal(a.status, 200);
+    assert.equal(JSON.parse(a.body.toString('utf8')).ok, true);
+    assert.equal(seenHost, 'dsh.trusted.internal:3080');
+
+    const f = await rawGet(fileUrl(base), { host: 'dsh.trusted.internal:3080' });
+    assert.equal(f.status, 200);
+    assert.equal(f.body.byteLength, PNG.length);
+  });
+});
+
+test('宿主准入 requestRejection:准入函数抛错时失败关闭返回 403', async () => {
+  await withGateServer({
+    requestRejection: () => { throw new Error('missing inject'); },
+  }, async (base) => {
+    assert.equal((await fetch(apiUrl(base))).status, 403);
+    assert.equal((await fetch(fileUrl(base))).status, 403);
+  });
+});
+
+test('宿主准入 admit(0.2.3+ 形态):传入绝对 URL,按 rejection / peer 判定', async () => {
+  const facts = [];
+  await withGateServer({
+    admit: (req) => {
+      facts.push(req);
+      return req.headers['x-test-deny'] === '1' ? { rejection: 401 } : { peer: { id: 'owner' } };
+    },
+  }, async (base) => {
+    const denied = await fetch(apiUrl(base), { headers: { 'x-test-deny': '1' } });
+    assert.equal(denied.status, 401);
+
+    const ok = await fetch(apiUrl(base));
+    assert.equal(ok.status, 200);
+    assert.equal(JSON.parse(await ok.text()).ok, true);
+
+    const file = await fetch(fileUrl(base));
+    assert.equal(file.status, 200);
+    assert.ok(facts.length >= 3);
+    assert.ok(facts.every((f) => typeof f.url === 'string' && f.url.startsWith('http://')));
+  });
+});
+
+test('宿主准入 admit:抛错时失败关闭返回 403', async () => {
+  await withGateServer({
+    admit: () => { throw new Error('cannot get property "connection.authentication" without inject'); },
+  }, async (base) => {
+    assert.equal((await fetch(apiUrl(base))).status, 403);
+    assert.equal((await fetch(fileUrl(base))).status, 403);
+  });
+});
+
+test('无 connection 的老宿主:回退回环围栏,拒绝非回环 Host', async () => {
+  await withGateServer(undefined, async (base) => {
+    assert.equal((await fetch(apiUrl(base))).status, 200);
+    assert.equal((await rawGet(apiUrl(base), { host: 'untrusted.example:3080' })).status, 403);
+    assert.equal((await rawGet(fileUrl(base), { host: 'untrusted.example:3080' })).status, 403);
+  });
 });

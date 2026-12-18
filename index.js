@@ -268,6 +268,50 @@ function loopbackFence(req) {
   return /^(127\.|localhost|\[::1\])/.test(host);
 }
 
+/** 传给 connection.admit 的请求事实:补全绝对 URL(与宿主 webserver/authorize 一致)。 */
+function admissionFacts(req) {
+  const host = req.headers.host || 'localhost';
+  const scheme = req.socket && req.socket.encrypted ? 'https' : 'http';
+  let url;
+  try { url = new URL(req.url || '/', `${scheme}://${host}`).href; }
+  catch { url = `${scheme}://localhost/`; }
+  return { method: req.method || 'GET', headers: req.headers, socket: req.socket, url };
+}
+
+/**
+ * 宿主路由准入:优先走 ctx.connection.requestRejection / admit(Host/Origin + 登录态鉴权);
+ * 无 connection 服务或无准入方法的老宿主回退到 loopbackFence。准入函数抛错时按 403 拒绝(失败关闭)。
+ * @returns {number | undefined} 拒绝状态码(401/403),undefined 表示放行。
+ */
+function hostRejection(readConnection, req) {
+  const connection = typeof readConnection === 'function' ? readConnection() : undefined;
+  if (connection) {
+    try {
+      if (typeof connection.requestRejection === 'function') {
+        const status = connection.requestRejection(req);
+        return typeof status === 'number' ? status : undefined;
+      }
+      if (typeof connection.admit === 'function') {
+        const answer = connection.admit(admissionFacts(req));
+        if (answer && typeof answer.rejection === 'number') return answer.rejection;
+        return answer && answer.peer ? undefined : 403;
+      }
+    } catch {
+      return 403;
+    }
+  }
+  return loopbackFence(req) ? undefined : 403;
+}
+
+/** 在 handler 入口执行准入;被拒绝时已写好响应并返回 true。 */
+function rejectUnadmitted(readConnection, req, res) {
+  const status = hostRejection(readConnection, req);
+  if (status === undefined) return false;
+  res.writeHead(status, { 'cache-control': 'no-store' });
+  res.end();
+  return true;
+}
+
 /** UI-only 变更动作(不注册为 agent 工具;仅面板 POST 可达)。 */
 const PANEL_POST_ACTIONS = {
   approve_run: (a) => svc.approveRun(a.project_id, a.run_id),
@@ -282,7 +326,7 @@ function readBody(req) {
   });
 }
 
-function registerApiRoute(ctx, webServer) {
+function registerApiRoute(ctx, webServer, readConnection) {
   ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/loadbench/api',
@@ -291,7 +335,7 @@ function registerApiRoute(ctx, webServer) {
         res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(obj));
       };
-      if (!loopbackFence(req)) return send(403, { ok: false, message: 'forbidden' });
+      if (rejectUnadmitted(readConnection, req, res)) return;
       const url = new URL(req.url || '/', 'http://dsh.internal');
 
       if (req.method === 'POST') {
@@ -323,7 +367,7 @@ function registerApiRoute(ctx, webServer) {
 
 /* ---------- 面板文件预览:GET /loadbench/file?project_id=X&rel=data/a.png(只读,白名单) ---------- */
 
-function registerFileRoute(ctx, webServer) {
+function registerFileRoute(ctx, webServer, readConnection) {
   ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/loadbench/file',
@@ -332,7 +376,7 @@ function registerFileRoute(ctx, webServer) {
         res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' });
         res.end(msg);
       };
-      if (!loopbackFence(req)) return deny(403, 'forbidden');
+      if (rejectUnadmitted(readConnection, req, res)) return;
       if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405, 'method not allowed');
       const url = new URL(req.url || '/', 'http://dsh.internal');
       const r = svc.resolveProjectFile(url.searchParams.get('project_id') || '', url.searchParams.get('rel') || '');
@@ -415,7 +459,23 @@ export function apply(ctx) {
   ctx.effect(() => ctx.tools.register(machineTool()), 'loadbench: loadtest_machine');
   ctx.effect(() => ctx.tools.register(doctorTool(ctx)), 'loadbench: loadtest_doctor');
 
+  // DSH 0.2.3+ 的 connection.admit 内部读取 connection.authentication,必须在声明了该依赖的作用域里调用;
+  // 旧宿主(无 connection.authentication)保持冷作用域,回退到本插件 ctx 上的 requestRejection。
+  let gateCtx;
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['connection', 'connection.authentication'], (loginCtx) => {
+        gateCtx = loginCtx;
+        return () => { if (gateCtx === loginCtx) gateCtx = undefined; };
+      });
+    } catch { /* 老版本 Cordis 不支持该依赖声明时走 ctx.get */ }
+  }
+  const readConnection = () => {
+    const reader = gateCtx || ctx;
+    return typeof reader.get === 'function' ? reader.get('connection') : undefined;
+  };
+
   const webServer = typeof ctx.get === 'function' ? ctx.get('webServer') : undefined;
-  if (webServer) { registerApiRoute(ctx, webServer); registerFileRoute(ctx, webServer); }
+  if (webServer) { registerApiRoute(ctx, webServer, readConnection); registerFileRoute(ctx, webServer, readConnection); }
   registerBundledSkills(ctx);
 }

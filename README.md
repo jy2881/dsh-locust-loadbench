@@ -12,7 +12,7 @@ A load-testing workbench for [DeepSeek Harness](https://github.com/deepseek-ai/d
 - **Protocol-agnostic metrics** — HTTP sync calls get latency/RPS out of the box; WebSocket and async-HTTP flows report custom metrics through a `report_metric` helper. Built-in HTTP status metrics (e.g. 4xx ratio) are collected from raw responses so silent 4xx-as-success cannot hide.
 - **Local & distributed runs** — a pinned Docker runner image (`python:3.12-slim` + Locust 2.32.0) runs locally, or across SSH worker machines with one-command image distribution and remote-master (NAT) support.
 - **Isolated run artifacts** — every run gets its own `runs/<timestamp>/` directory with raw CSVs, `run.json` and `report.md`; the report view shows the absolute path (copyable) and file list.
-- **Data & environment cards** — absolute paths, host machine, mtime, CSV row/column counts with head preview, and inline image/video preview through a loopback-only, whitelist-guarded read route.
+- **Data & environment cards** — absolute paths, host machine, mtime, CSV row/column counts with head preview, and inline image/video preview through a whitelist-guarded read route; all panel HTTP routes go through DSH host route admission (`connection.requestRejection` / `connection.admit`, with a loopback fallback on older hosts).
 - **Production guard** — runs against production environments enter `awaiting_approval` and must be approved by the user in the UI; the agent can never approve on its own.
 
 ## Install
@@ -67,7 +67,7 @@ DSH(DeepSeek Harness)右侧栏里的 Locust 压测工作台,配合内置「压�
 - 接口录入走状态机闸门(draft→validated→verified→committed),任务生成后必须试跑通过四重校验(连通/失败率/指标/数据规则)才可执行;
 - 协议无关指标:HTTP 同步调用自带耗时/RPS;WS、异步 HTTP 通过 `report_metric` 上报自定义指标;4xx 占比等状态指标从原始响应统一采集;
 - 每次执行独立产物目录 `runs/<时间戳>/`(原始 CSV、run.json、report.md),报告页展示绝对路径与文件清单;
-- 数据/环境卡片展示绝对路径(可复制)、所在机器、修改时间,CSV 预览前几行,图片/视频内联预览;
+- 数据/环境卡片展示绝对路径(可复制)、所在机器、修改时间,CSV 预览前几行,图片/视频内联预览;面板 HTTP 路由均接入 DSH 宿主路由准入(校验 Host/Origin 与登录态,老宿主回退回环围栏);
 - 生产环境执行必须由用户在界面亲自批准,agent 无权代批。
 
 ### 安装

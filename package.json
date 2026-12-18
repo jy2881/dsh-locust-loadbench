@@ -1,6 +1,6 @@
 {
   "name": "dsh-locust-loadbench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Locust load-testing workbench in the DSH right sidebar: register APIs in natural language, compose tasks, dry-run and execute Locust runs (local or distributed over SSH), and read reports with protocol-agnostic custom metrics.",
   "license": "MIT",
   "author": "jy2881",

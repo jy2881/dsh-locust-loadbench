@@ -5,7 +5,7 @@
 ## 功能
 
 - **面板六视图**:概览(压测前置准备,可展开)/ 接口 / 任务 / 执行记录·报告(概要+时间序列图+产物目录)/ 环境·数据 / 发压机;
-- **数据与环境元信息**:卡片展开显示绝对路径(可一键复制)、所在机器、修改时间、CSV 行数/列/前几行预览;图片与视频直接内联预览(走本机只读路由 `/loadbench/file`,仅白名单类型、仅 `data/` 与 `runs/`、防越界);
+- **数据与环境元信息**:卡片展开显示绝对路径(可一键复制)、所在机器、修改时间、CSV 行数/列/前几行预览;图片与视频直接内联预览(走只读路由 `/loadbench/file`,仅白名单类型、仅 `data/` 与 `runs/`、防越界);面板全部 HTTP 路由(`/loadbench/api`、`/loadbench/file`)均接入 DSH 宿主路由准入(`connection.requestRejection` / `connection.admit`,校验 Host/Origin 与登录态,异常按 403 关闭;无该服务的老宿主回退回环地址围栏);
 - **执行产物目录**:每轮执行一个独立目录 `runs/<时间戳>/`,报告页显示绝对路径、远端目录(分布式)与文件清单(原始 CSV / report.md / run.json);`start`、`stop`、`report` 工具返回 `run_dir`,agent 会明确告知用户产物位置;
 - **agent 工具**:`loadtest_project` `loadtest_env` `loadtest_api` `loadtest_task` `loadtest_run` `loadtest_data` `loadtest_report` `loadtest_machine` `loadtest_doctor`;
 - **状态机闸门**:接口卡 draft→validated→verified→committed;任务 draft→generated→ready(试跑四重校验:连通/失败率/指标/数据规则);执行为硬闸门(仅 ready 可执行,同工程同时仅一个 running);
